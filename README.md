@@ -31,7 +31,9 @@ The company will be called {{Selfless | Integral | Formless}}.
 
 ## Install
 
-Until it is listed in Community plugins: download `main.js`, `manifest.json` and `styles.css`
+Get it from its [Obsidian community page](https://community.obsidian.md/plugins/scrollable-replacement).
+
+To install by hand: download `main.js`, `manifest.json` and `styles.css`
 from the [latest release](https://github.com/steventhecomposer/scrollable-replacement/releases/latest)
 into `YourVault/.obsidian/plugins/scrollable-replacement/`, then enable it in Obsidian.
 
