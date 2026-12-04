@@ -71,8 +71,7 @@ var SRWidget = class extends import_view.WidgetType {
   toDOM() {
     const count = this.alternatives.length;
     const i = this.activeIndex;
-    const wrap = document.createElement("span");
-    wrap.className = "sr-bubble";
+    const wrap = createSpan({ cls: "sr-bubble" });
     wrap.setAttribute("data-sr-key", this.groupKey);
     wrap.setAttribute("data-sr-from", String(this.from));
     wrap.setAttribute("data-sr-count", String(count));
@@ -85,10 +84,7 @@ var SRWidget = class extends import_view.WidgetType {
     ];
     for (const slot of slots) {
       const idx = (i + slot.offset + count * 10) % count;
-      const word = document.createElement("span");
-      word.className = slot.cls;
-      word.textContent = this.alternatives[idx];
-      wrap.appendChild(word);
+      wrap.createSpan({ cls: slot.cls, text: this.alternatives[idx] });
     }
     return wrap;
   }
@@ -104,8 +100,8 @@ function escapeRegex(s) {
 function buildGroupRegex(raw) {
   return new RegExp(escapeRegex(raw), "g");
 }
-async function checkVaultMatches(app, raw) {
-  const activeFile = app.workspace.getActiveFile();
+async function checkVaultMatches(app, raw, includeActive = false) {
+  const activeFile = includeActive ? null : app.workspace.getActiveFile();
   const files = app.vault.getMarkdownFiles();
   const matches = [];
   for (const file of files) {
@@ -163,32 +159,47 @@ async function lockVault(app, notify, word, raw) {
 function showLockPopup(opts) {
   var _a;
   (_a = document.querySelector(".sr-popup")) == null ? void 0 : _a.remove();
-  const popup = document.createElement("div");
-  popup.className = "sr-popup";
-  const wordEl = document.createElement("div");
-  wordEl.className = "sr-popup-word";
-  wordEl.textContent = `"${opts.word}"`;
-  popup.appendChild(wordEl);
-  const actions = document.createElement("div");
-  actions.className = "sr-popup-actions";
+  const popup = createDiv({ cls: "sr-popup" });
+  popup.createDiv({ cls: "sr-popup-word", text: `"${opts.word}"` });
+  const actions = createDiv({ cls: "sr-popup-actions" });
   if (opts.instanceFrom >= 0) {
     actions.appendChild(makeBtn("This bubble only", "sr-btn-secondary", () => {
       close();
-      setTimeout(() => lockInstance(opts.app, opts.notify, opts.word, opts.instanceFrom, opts.instanceTo), 0);
+      window.setTimeout(() => void lockInstance(opts.app, opts.notify, opts.word, opts.instanceFrom, opts.instanceTo), 0);
     }));
   }
   actions.appendChild(makeBtn("This note", "mod-cta sr-btn-lock", () => {
     close();
-    setTimeout(async () => {
+    window.setTimeout(() => void (async () => {
       await lockDocument(opts.app, opts.notify, opts.word, opts.raw);
       const others = await checkVaultMatches(opts.app, opts.raw);
-      if (others.length > 0)
-        showVaultConfirm(opts, others);
-    }, 0);
+      if (others.length > 0) {
+        showVaultConfirm(
+          opts,
+          `Also found in: ${listNotes(others)}`,
+          `Lock "${opts.word}" there too?`,
+          "Yes, lock everywhere",
+          "No, keep as is"
+        );
+      }
+    })(), 0);
   }));
   actions.appendChild(makeBtn("Entire vault", "sr-btn-secondary", () => {
     close();
-    setTimeout(() => lockVault(opts.app, opts.notify, opts.word, opts.raw), 0);
+    window.setTimeout(() => void (async () => {
+      const notes = await checkVaultMatches(opts.app, opts.raw, true);
+      if (notes.length === 0) {
+        opts.notify("No saved note contains this bubble yet");
+        return;
+      }
+      showVaultConfirm(
+        opts,
+        `Rewrite ${notes.length} note${notes.length !== 1 ? "s" : ""}: ${listNotes(notes)}`,
+        `Are you sure? Every identical bubble becomes "${opts.word}".`,
+        "Yes, lock the entire vault",
+        "Cancel"
+      );
+    })(), 0);
   }));
   actions.appendChild(makeBtn("Cancel", "sr-btn-cancel", close));
   popup.appendChild(actions);
@@ -209,39 +220,30 @@ function showLockPopup(opts) {
     document.removeEventListener("keydown", onKey);
     opts.onClose();
   }
-  setTimeout(() => {
+  window.setTimeout(() => {
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("touchstart", onOutside);
     document.addEventListener("keydown", onKey);
   }, 50);
 }
-function showVaultConfirm(opts, otherFiles) {
+function listNotes(names) {
+  return names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3} more` : "");
+}
+function showVaultConfirm(opts, message, question, yes, no) {
   var _a;
   (_a = document.querySelector(".sr-popup-confirm")) == null ? void 0 : _a.remove();
-  const confirm = document.createElement("div");
-  confirm.className = "sr-popup sr-popup-confirm";
-  const msg = document.createElement("div");
-  msg.className = "sr-popup-word sr-popup-note";
-  const fileList = otherFiles.slice(0, 3).join(", ") + (otherFiles.length > 3 ? ` +${otherFiles.length - 3} more` : "");
-  msg.textContent = `Also found in: ${fileList}`;
-  confirm.appendChild(msg);
-  const sub = document.createElement("div");
-  sub.className = "sr-popup-sub";
-  sub.textContent = `Lock "${opts.word}" there too?`;
-  confirm.appendChild(sub);
-  const actions = document.createElement("div");
-  actions.className = "sr-popup-actions";
-  actions.appendChild(makeBtn("Yes, lock everywhere", "mod-cta sr-btn-lock", () => {
+  const confirm = createDiv({ cls: "sr-popup sr-popup-confirm" });
+  confirm.createDiv({ cls: "sr-popup-word sr-popup-note", text: message });
+  confirm.createDiv({ cls: "sr-popup-sub", text: question });
+  const actions = createDiv({ cls: "sr-popup-actions" });
+  actions.appendChild(makeBtn(yes, "mod-cta sr-btn-lock", () => {
     closeConfirm();
-    setTimeout(() => lockVault(opts.app, opts.notify, opts.word, opts.raw), 0);
+    window.setTimeout(() => void lockVault(opts.app, opts.notify, opts.word, opts.raw), 0);
   }));
-  actions.appendChild(makeBtn("No, keep as is", "sr-btn-cancel", closeConfirm));
+  actions.appendChild(makeBtn(no, "sr-btn-cancel", closeConfirm));
   confirm.appendChild(actions);
   document.body.appendChild(confirm);
-  try {
-    positionPopup(confirm, opts.anchorEl);
-  } catch (_) {
-  }
+  positionPopup(confirm, opts.anchorEl);
   function onOutside(e) {
     if (!confirm.contains(e.target))
       closeConfirm();
@@ -255,15 +257,13 @@ function showVaultConfirm(opts, otherFiles) {
     document.removeEventListener("mousedown", onOutside);
     document.removeEventListener("keydown", onKey);
   }
-  setTimeout(() => {
+  window.setTimeout(() => {
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("keydown", onKey);
   }, 50);
 }
 function makeBtn(label, cls, onClick) {
-  const btn = document.createElement("button");
-  btn.className = `sr-popup-btn ${cls}`;
-  btn.textContent = label;
+  const btn = createEl("button", { cls: `sr-popup-btn ${cls}`, text: label });
   btn.addEventListener("click", onClick);
   return btn;
 }
@@ -325,7 +325,7 @@ function replaceInTextNode(textNode, app, notify, activeWordState) {
   const parent = textNode.parentNode;
   if (!parent)
     return;
-  const fragment = document.createDocumentFragment();
+  const fragment = createFragment();
   let cursor = 0;
   for (const group of groups) {
     if (group.from > cursor) {
@@ -336,8 +336,7 @@ function replaceInTextNode(textNode, app, notify, activeWordState) {
       activeWordState[key] = 0;
     const index = activeWordState[key];
     const word = (_b = group.alternatives[index]) != null ? _b : group.alternatives[0];
-    const bubble = document.createElement("span");
-    bubble.className = "sr-bubble sr-reading-bubble";
+    const bubble = createSpan({ cls: "sr-bubble sr-reading-bubble" });
     bubble.setAttribute("data-sr-key", key);
     bubble.setAttribute("data-sr-count", String(group.alternatives.length));
     const count = group.alternatives.length;
@@ -350,13 +349,10 @@ function replaceInTextNode(textNode, app, notify, activeWordState) {
     ];
     for (const slot of slots) {
       const idx = (index + slot.offset + count * 10) % count;
-      const wordEl = document.createElement("span");
-      wordEl.className = slot.cls;
-      wordEl.textContent = group.alternatives[idx];
-      bubble.appendChild(wordEl);
+      bubble.createSpan({ cls: slot.cls, text: group.alternatives[idx] });
     }
     bubble.addEventListener("mouseenter", () => bubble.classList.add("sr-hovered"));
-    bubble.addEventListener("mouseleave", () => setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
+    bubble.addEventListener("mouseleave", () => window.setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
     bubble.addEventListener("click", () => {
       showLockPopup({
         app,
@@ -389,14 +385,13 @@ var BUILTINS = [
   { label: "\u{1F534} / \u{1F7E1} / \u{1F7E2}", detail: "traffic light", inner: "!\u{1F534}|\u{1F7E1}|\u{1F7E2}" },
   { label: "Free text\u2026", detail: "vault-wide", inner: "" }
 ];
+var cleanupMenu = null;
 function showPresetMenu(view, cb) {
   const existing = document.getElementById("sr-preset-menu");
   if ((existing == null ? void 0 : existing.dataset.mode) === "form")
     return;
   dismissPresetMenu();
-  const menu = document.createElement("div");
-  menu.id = "sr-preset-menu";
-  menu.className = "sr-preset-menu";
+  const menu = createDiv({ cls: "sr-preset-menu", attr: { id: "sr-preset-menu" } });
   const applyInner = (inner) => {
     if (!inner)
       return;
@@ -426,9 +421,7 @@ function showPresetMenu(view, cb) {
         dismissPresetMenu();
         applyInner(preset.inner);
       });
-      const del = document.createElement("button");
-      del.className = "sr-preset-delete";
-      del.textContent = "\xD7";
+      const del = createEl("button", { cls: "sr-preset-delete", text: "\xD7" });
       del.title = "Delete preset";
       del.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -446,7 +439,7 @@ function showPresetMenu(view, cb) {
     showAddForm(menu, (preset) => {
       cb.onSave(preset);
       dismissPresetMenu();
-      showPresetMenu(view, { ...cb, customPresets: [...cb.customPresets, preset] });
+      showPresetMenu(view, cb);
     });
   });
   menu.appendChild(addItem);
@@ -455,16 +448,9 @@ function showPresetMenu(view, cb) {
   attachKeyboard(menu, cb, view);
 }
 function makeItem(label, detail, custom, onClick) {
-  const item = document.createElement("div");
-  item.className = "sr-preset-item" + (custom ? " sr-preset-custom" : "");
-  const labelEl = document.createElement("span");
-  labelEl.className = "sr-preset-label";
-  labelEl.textContent = label;
-  const detailEl = document.createElement("span");
-  detailEl.className = "sr-preset-detail";
-  detailEl.textContent = detail;
-  item.appendChild(labelEl);
-  item.appendChild(detailEl);
+  const item = createDiv({ cls: "sr-preset-item" + (custom ? " sr-preset-custom" : "") });
+  item.createSpan({ cls: "sr-preset-label", text: label });
+  item.createSpan({ cls: "sr-preset-detail", text: detail });
   item.addEventListener("mousedown", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -473,49 +459,27 @@ function makeItem(label, detail, custom, onClick) {
   return item;
 }
 function makeDivider(label) {
-  const div = document.createElement("div");
-  div.className = "sr-preset-divider";
-  if (label)
-    div.textContent = label;
-  return div;
+  return createDiv({ cls: "sr-preset-divider", text: label });
 }
 function showAddForm(menu, onSave) {
   menu.dataset.mode = "form";
   menu.replaceChildren();
-  const title = document.createElement("div");
-  title.className = "sr-preset-divider";
-  title.textContent = "New preset";
-  menu.appendChild(title);
+  menu.createDiv({ cls: "sr-preset-divider", text: "New preset" });
   const labelInput = makeInput("Name  e.g. A / B / C");
   const altsInput = makeInput("Options  e.g. A | B | C");
   menu.appendChild(labelInput);
   menu.appendChild(altsInput);
-  const toggleRow = document.createElement("div");
-  toggleRow.className = "sr-preset-toggle-row";
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.id = "sr-local-toggle";
+  const toggleRow = menu.createDiv({ cls: "sr-preset-toggle-row" });
+  const checkbox = toggleRow.createEl("input", { type: "checkbox", attr: { id: "sr-local-toggle" } });
   checkbox.checked = true;
-  const toggleLabel = document.createElement("label");
-  toggleLabel.htmlFor = "sr-local-toggle";
-  toggleLabel.textContent = "Per page (independent per note)";
-  toggleRow.appendChild(checkbox);
-  toggleRow.appendChild(toggleLabel);
-  menu.appendChild(toggleRow);
-  const btnRow = document.createElement("div");
-  btnRow.className = "sr-preset-btn-row";
-  const saveBtn = document.createElement("button");
-  saveBtn.className = "sr-preset-save-btn mod-cta";
-  saveBtn.textContent = "Save";
-  const cancelBtn = document.createElement("button");
-  cancelBtn.className = "sr-preset-cancel-btn";
-  cancelBtn.textContent = "Cancel";
-  btnRow.appendChild(saveBtn);
-  btnRow.appendChild(cancelBtn);
-  menu.appendChild(btnRow);
+  toggleRow.createEl("label", { text: "Per page (independent per note)", attr: { for: "sr-local-toggle" } });
+  const btnRow = menu.createDiv({ cls: "sr-preset-btn-row" });
+  const saveBtn = btnRow.createEl("button", { cls: "sr-preset-save-btn mod-cta", text: "Save" });
+  const cancelBtn = btnRow.createEl("button", { cls: "sr-preset-cancel-btn", text: "Cancel" });
   labelInput.focus();
   saveBtn.addEventListener("mousedown", (e) => {
     e.preventDefault();
+    e.stopPropagation();
     const label = labelInput.value.trim();
     const alts = altsInput.value.trim();
     if (!label || !alts)
@@ -531,10 +495,7 @@ function showAddForm(menu, onSave) {
   });
 }
 function makeInput(placeholder) {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.placeholder = placeholder;
-  input.className = "sr-preset-input";
+  const input = createEl("input", { type: "text", placeholder, cls: "sr-preset-input" });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       dismissPresetMenu();
@@ -614,7 +575,7 @@ function attachKeyboard(menu, cb, view) {
     if (m && !m.contains(e.target))
       dismissPresetMenu();
   };
-  menu._cleanup = () => {
+  cleanupMenu = () => {
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("mousedown", onOutside);
   };
@@ -626,11 +587,11 @@ function isMenuInFormMode() {
   return ((_a = document.getElementById("sr-preset-menu")) == null ? void 0 : _a.dataset.mode) === "form";
 }
 function dismissPresetMenu() {
-  var _a;
   const menu = document.getElementById("sr-preset-menu");
   if (!menu)
     return;
-  (_a = menu._cleanup) == null ? void 0 : _a.call(menu);
+  cleanupMenu == null ? void 0 : cleanupMenu();
+  cleanupMenu = null;
   menu.remove();
 }
 function cursorInsideEmptyBraces(view) {
@@ -647,20 +608,348 @@ function cursorInsideEmptyBraces(view) {
 function showToast(msg) {
   var _a;
   (_a = document.querySelector(".sr-toast")) == null ? void 0 : _a.remove();
-  const toast = document.createElement("div");
-  toast.className = "sr-toast";
-  toast.textContent = msg;
+  const toast = createDiv({ cls: "sr-toast", text: msg });
   document.body.appendChild(toast);
-  requestAnimationFrame(() => toast.classList.add("sr-toast-visible"));
-  setTimeout(() => {
+  window.requestAnimationFrame(() => toast.classList.add("sr-toast-visible"));
+  window.setTimeout(() => {
     toast.classList.remove("sr-toast-visible");
-    setTimeout(() => toast.remove(), 300);
+    window.setTimeout(() => toast.remove(), 300);
   }, 5e3);
 }
 
 // main.ts
 var refreshEffect = import_state.StateEffect.define();
 var COLLAPSE_DELAY = 250;
+function bubbleExtension(plugin, notify) {
+  return import_view2.ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.accumulated = {};
+        this.THRESHOLD = 50;
+        this.hoveredPos = /* @__PURE__ */ new Set();
+        this.leaveTimers = /* @__PURE__ */ new Map();
+        // Touch state
+        this.touchBubble = null;
+        this.touchKey = "";
+        this.touchCount = 0;
+        this.touchPos = "";
+        this.touchStartY = 0;
+        this.touchAccum = 0;
+        this.touchMoved = false;
+        this.longPressTimer = null;
+        this.decorations = this.buildDecorations(view);
+        this.scrollHandler = (e) => {
+          var _a, _b, _c, _d;
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble)
+            return;
+          e.preventDefault();
+          e.stopPropagation();
+          const key = bubble.getAttribute("data-sr-key");
+          const count = parseInt((_a = bubble.getAttribute("data-sr-count")) != null ? _a : "1", 10);
+          if (!key || count < 2)
+            return;
+          this.accumulated[key] = ((_b = this.accumulated[key]) != null ? _b : 0) + e.deltaY;
+          if (Math.abs(this.accumulated[key]) < this.THRESHOLD)
+            return;
+          const direction = this.accumulated[key] < 0 ? -1 : 1;
+          this.accumulated[key] = 0;
+          const current = (_c = plugin.activeWordState[key]) != null ? _c : 0;
+          plugin.activeWordState[key] = (current + direction + count) % count;
+          void plugin.saveState();
+          const pos = (_d = bubble.getAttribute("data-sr-from")) != null ? _d : key;
+          this.hoveredPos.add(pos);
+          const existing = this.leaveTimers.get(pos);
+          if (existing)
+            window.clearTimeout(existing);
+          view.dispatch({ effects: refreshEffect.of(null) });
+        };
+        const collapseAll = () => {
+          for (const pos of this.hoveredPos) {
+            const pending = this.leaveTimers.get(pos);
+            if (pending)
+              window.clearTimeout(pending);
+            this.leaveTimers.delete(pos);
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+            if (el)
+              el.classList.remove("sr-hovered");
+          }
+          this.hoveredPos.clear();
+        };
+        this.clickHandler = (e) => {
+          var _a, _b, _c, _d;
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble) {
+            collapseAll();
+            return;
+          }
+          const key = bubble.getAttribute("data-sr-key");
+          if (!key)
+            return;
+          const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
+          const text = view.state.doc.toString();
+          const groups = parseSRGroups(text);
+          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
+          if (!group)
+            return;
+          const index = (_c = plugin.activeWordState[key]) != null ? _c : 0;
+          const word = (_d = group.alternatives[index]) != null ? _d : group.alternatives[0];
+          collapseAll();
+          showLockPopup({
+            app: plugin.app,
+            notify,
+            word,
+            raw: group.raw,
+            instanceFrom: group.from,
+            instanceTo: group.to,
+            anchorEl: bubble,
+            onClose: () => {
+            }
+          });
+        };
+        this.dblclickHandler = (e) => {
+          var _a, _b, _c;
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble)
+            return;
+          const key = bubble.getAttribute("data-sr-key");
+          if (!key)
+            return;
+          const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
+          const text = view.state.doc.toString();
+          const groups = parseSRGroups(text);
+          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
+          if (!group)
+            return;
+          (_c = document.querySelector(".sr-popup")) == null ? void 0 : _c.remove();
+          collapseAll();
+          view.dispatch({ selection: { anchor: group.from + 2 } });
+          view.focus();
+        };
+        this.mouseoverHandler = (e) => {
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble)
+            return;
+          const pos = bubble.getAttribute("data-sr-from");
+          if (!pos)
+            return;
+          const pending = this.leaveTimers.get(pos);
+          if (pending) {
+            window.clearTimeout(pending);
+            this.leaveTimers.delete(pos);
+          }
+          for (const otherPos of this.hoveredPos) {
+            if (otherPos === pos)
+              continue;
+            const pending2 = this.leaveTimers.get(otherPos);
+            if (pending2)
+              window.clearTimeout(pending2);
+            this.leaveTimers.delete(otherPos);
+            this.hoveredPos.delete(otherPos);
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${otherPos}"]`);
+            if (el)
+              el.classList.remove("sr-hovered");
+          }
+          this.hoveredPos.add(pos);
+          bubble.classList.add("sr-hovered");
+        };
+        this.mouseoutHandler = (e) => {
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble)
+            return;
+          const pos = bubble.getAttribute("data-sr-from");
+          if (!pos)
+            return;
+          const timer = window.setTimeout(() => {
+            this.hoveredPos.delete(pos);
+            this.leaveTimers.delete(pos);
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+            if (el)
+              el.classList.remove("sr-hovered");
+          }, COLLAPSE_DELAY);
+          this.leaveTimers.set(pos, timer);
+        };
+        const collapseAllBubbles = () => {
+          for (const p of Array.from(this.hoveredPos)) {
+            const pending = this.leaveTimers.get(p);
+            if (pending) {
+              window.clearTimeout(pending);
+              this.leaveTimers.delete(p);
+            }
+            this.hoveredPos.delete(p);
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${p}"]`);
+            if (el)
+              el.classList.remove("sr-hovered");
+          }
+        };
+        this.touchstartHandler = (e) => {
+          var _a, _b, _c;
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble) {
+            collapseAllBubbles();
+            return;
+          }
+          this.touchBubble = bubble;
+          this.touchKey = (_a = bubble.getAttribute("data-sr-key")) != null ? _a : "";
+          this.touchCount = parseInt((_b = bubble.getAttribute("data-sr-count")) != null ? _b : "1", 10);
+          this.touchPos = (_c = bubble.getAttribute("data-sr-from")) != null ? _c : "";
+          this.touchStartY = e.touches[0].clientY;
+          this.touchAccum = 0;
+          this.touchMoved = false;
+        };
+        this.touchmoveHandler = (e) => {
+          var _a;
+          if (!this.touchKey)
+            return;
+          e.preventDefault();
+          const deltaY = this.touchStartY - e.touches[0].clientY;
+          this.touchAccum += deltaY;
+          this.touchStartY = e.touches[0].clientY;
+          if (Math.abs(this.touchAccum) < this.THRESHOLD)
+            return;
+          this.touchMoved = true;
+          const direction = this.touchAccum > 0 ? 1 : -1;
+          this.touchAccum = 0;
+          if (this.touchCount < 2)
+            return;
+          if (this.touchPos && !this.hoveredPos.has(this.touchPos)) {
+            this.hoveredPos.add(this.touchPos);
+            const liveBubble = view.dom.querySelector(`.sr-bubble[data-sr-from="${this.touchPos}"]`);
+            if (liveBubble)
+              liveBubble.classList.add("sr-hovered");
+          }
+          const current = (_a = plugin.activeWordState[this.touchKey]) != null ? _a : 0;
+          plugin.activeWordState[this.touchKey] = (current + direction + this.touchCount) % this.touchCount;
+          void plugin.saveState();
+          view.dispatch({ effects: refreshEffect.of(null) });
+        };
+        this.touchendHandler = (e) => {
+          this.touchBubble = null;
+          const pos = this.touchPos;
+          const key = this.touchKey;
+          if (!key)
+            return;
+          this.touchKey = "";
+          e.preventDefault();
+          if (this.touchMoved) {
+            const pending = this.leaveTimers.get(pos);
+            if (pending)
+              window.clearTimeout(pending);
+            const t = window.setTimeout(() => {
+              this.hoveredPos.delete(pos);
+              this.leaveTimers.delete(pos);
+              const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+              if (el)
+                el.classList.remove("sr-hovered");
+            }, 1200);
+            this.leaveTimers.set(pos, t);
+            return;
+          }
+          if (this.hoveredPos.has(pos)) {
+            this.hoveredPos.delete(pos);
+            const pending = this.leaveTimers.get(pos);
+            if (pending) {
+              window.clearTimeout(pending);
+              this.leaveTimers.delete(pos);
+            }
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+            if (el)
+              el.classList.remove("sr-hovered");
+          } else {
+            this.hoveredPos.add(pos);
+            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+            if (el)
+              el.classList.add("sr-hovered");
+            const t = window.setTimeout(() => {
+              this.hoveredPos.delete(pos);
+              this.leaveTimers.delete(pos);
+              const bubble2 = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+              if (bubble2)
+                bubble2.classList.remove("sr-hovered");
+            }, 3e3);
+            this.leaveTimers.set(pos, t);
+          }
+        };
+        view.dom.addEventListener("wheel", this.scrollHandler, { passive: false });
+        view.dom.addEventListener("click", this.clickHandler);
+        view.dom.addEventListener("dblclick", this.dblclickHandler);
+        view.dom.addEventListener("mouseover", this.mouseoverHandler);
+        view.dom.addEventListener("mouseout", this.mouseoutHandler);
+        document.addEventListener("touchstart", this.touchstartHandler, { passive: true });
+        document.addEventListener("touchmove", this.touchmoveHandler, { passive: false });
+        document.addEventListener("touchend", this.touchendHandler);
+      }
+      destroy() {
+        document.removeEventListener("touchstart", this.touchstartHandler);
+        document.removeEventListener("touchmove", this.touchmoveHandler);
+        document.removeEventListener("touchend", this.touchendHandler);
+        for (const t of this.leaveTimers.values())
+          window.clearTimeout(t);
+      }
+      update(update) {
+        const hasRefresh = update.transactions.some(
+          (tr) => tr.effects.some((e) => e.is(refreshEffect))
+        );
+        if (update.docChanged || update.viewportChanged || update.selectionSet || hasRefresh) {
+          this.decorations = this.buildDecorations(update.view);
+          window.requestAnimationFrame(() => {
+            for (const pos of this.hoveredPos) {
+              const el = update.view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
+              if (el)
+                el.classList.add("sr-hovered");
+            }
+          });
+        }
+        if (update.docChanged || update.selectionSet) {
+          if (cursorInsideEmptyBraces(update.view)) {
+            window.requestAnimationFrame(() => showPresetMenu(update.view, {
+              customPresets: plugin.customPresets,
+              onSave: (preset) => {
+                plugin.customPresets.push(preset);
+                void plugin.saveState();
+              },
+              onDelete: (i) => {
+                plugin.customPresets.splice(i, 1);
+                void plugin.saveState();
+              }
+            }));
+          } else if (!isMenuInFormMode()) {
+            dismissPresetMenu();
+          }
+        }
+      }
+      buildDecorations(view) {
+        var _a, _b;
+        const builder = new import_state.RangeSetBuilder();
+        const text = view.state.doc.toString();
+        const groups = parseSRGroups(text);
+        const selection = view.state.selection;
+        const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
+        for (const group of groups) {
+          const key = groupKey(group, filePath, group.from);
+          if (!(key in plugin.activeWordState)) {
+            plugin.activeWordState[key] = 0;
+          }
+          const cursorInside = selection.ranges.some(
+            (r) => r.from <= group.to && r.to >= group.from
+          );
+          if (cursorInside)
+            continue;
+          const index = plugin.activeWordState[key];
+          builder.add(
+            group.from,
+            group.to,
+            import_view2.Decoration.replace({
+              widget: new SRWidget(index, group.alternatives, key, group.from)
+            })
+          );
+        }
+        return builder.finish();
+      }
+    },
+    { decorations: (v) => v.decorations }
+  );
+}
 var ScrollableReplacementPlugin = class extends import_obsidian.Plugin {
   constructor() {
     super(...arguments);
@@ -670,7 +959,6 @@ var ScrollableReplacementPlugin = class extends import_obsidian.Plugin {
   async onload() {
     try {
       await this.loadState();
-      const plugin = this;
       const notify = (msg) => showToast(msg);
       this.registerEditorExtension(
         import_view2.EditorView.inputHandler.of((view, from, to, text) => {
@@ -686,336 +974,7 @@ var ScrollableReplacementPlugin = class extends import_obsidian.Plugin {
           return true;
         })
       );
-      this.registerEditorExtension(
-        import_view2.ViewPlugin.fromClass(
-          class {
-            constructor(view) {
-              this.accumulated = {};
-              this.THRESHOLD = 50;
-              this.hoveredPos = /* @__PURE__ */ new Set();
-              this.leaveTimers = /* @__PURE__ */ new Map();
-              // Touch state
-              this.touchBubble = null;
-              this.touchKey = "";
-              this.touchCount = 0;
-              this.touchPos = "";
-              this.touchStartY = 0;
-              this.touchAccum = 0;
-              this.touchMoved = false;
-              this.longPressTimer = null;
-              this.decorations = this.buildDecorations(view);
-              this.scrollHandler = (e) => {
-                var _a, _b, _c, _d;
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble)
-                  return;
-                e.preventDefault();
-                e.stopPropagation();
-                const key = bubble.getAttribute("data-sr-key");
-                const count = parseInt((_a = bubble.getAttribute("data-sr-count")) != null ? _a : "1", 10);
-                if (!key || count < 2)
-                  return;
-                this.accumulated[key] = ((_b = this.accumulated[key]) != null ? _b : 0) + e.deltaY;
-                if (Math.abs(this.accumulated[key]) < this.THRESHOLD)
-                  return;
-                const direction = this.accumulated[key] < 0 ? -1 : 1;
-                this.accumulated[key] = 0;
-                const current = (_c = plugin.activeWordState[key]) != null ? _c : 0;
-                plugin.activeWordState[key] = (current + direction + count) % count;
-                plugin.saveState();
-                const pos = (_d = bubble.getAttribute("data-sr-from")) != null ? _d : key;
-                this.hoveredPos.add(pos);
-                const existing = this.leaveTimers.get(pos);
-                if (existing)
-                  clearTimeout(existing);
-                view.dispatch({ effects: refreshEffect.of(null) });
-              };
-              const collapseAll = () => {
-                for (const pos of this.hoveredPos) {
-                  const pending = this.leaveTimers.get(pos);
-                  if (pending)
-                    clearTimeout(pending);
-                  this.leaveTimers.delete(pos);
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                  if (el)
-                    el.classList.remove("sr-hovered");
-                }
-                this.hoveredPos.clear();
-              };
-              this.clickHandler = (e) => {
-                var _a, _b, _c, _d;
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble) {
-                  collapseAll();
-                  return;
-                }
-                const key = bubble.getAttribute("data-sr-key");
-                if (!key)
-                  return;
-                const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
-                const text = view.state.doc.toString();
-                const groups = parseSRGroups(text);
-                const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
-                if (!group)
-                  return;
-                const index = (_c = plugin.activeWordState[key]) != null ? _c : 0;
-                const word = (_d = group.alternatives[index]) != null ? _d : group.alternatives[0];
-                collapseAll();
-                showLockPopup({
-                  app: plugin.app,
-                  notify,
-                  word,
-                  raw: group.raw,
-                  instanceFrom: group.from,
-                  instanceTo: group.to,
-                  anchorEl: bubble,
-                  onClose: () => {
-                  }
-                });
-              };
-              this.dblclickHandler = (e) => {
-                var _a, _b, _c;
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble)
-                  return;
-                const key = bubble.getAttribute("data-sr-key");
-                if (!key)
-                  return;
-                const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
-                const text = view.state.doc.toString();
-                const groups = parseSRGroups(text);
-                const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
-                if (!group)
-                  return;
-                (_c = document.querySelector(".sr-popup")) == null ? void 0 : _c.remove();
-                collapseAll();
-                view.dispatch({ selection: { anchor: group.from + 2 } });
-                view.focus();
-              };
-              this.mouseoverHandler = (e) => {
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble)
-                  return;
-                const pos = bubble.getAttribute("data-sr-from");
-                if (!pos)
-                  return;
-                const pending = this.leaveTimers.get(pos);
-                if (pending) {
-                  clearTimeout(pending);
-                  this.leaveTimers.delete(pos);
-                }
-                for (const otherPos of this.hoveredPos) {
-                  if (otherPos === pos)
-                    continue;
-                  const pending2 = this.leaveTimers.get(otherPos);
-                  if (pending2)
-                    clearTimeout(pending2);
-                  this.leaveTimers.delete(otherPos);
-                  this.hoveredPos.delete(otherPos);
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${otherPos}"]`);
-                  if (el)
-                    el.classList.remove("sr-hovered");
-                }
-                this.hoveredPos.add(pos);
-                bubble.classList.add("sr-hovered");
-              };
-              this.mouseoutHandler = (e) => {
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble)
-                  return;
-                const pos = bubble.getAttribute("data-sr-from");
-                if (!pos)
-                  return;
-                const timer = setTimeout(() => {
-                  this.hoveredPos.delete(pos);
-                  this.leaveTimers.delete(pos);
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                  if (el)
-                    el.classList.remove("sr-hovered");
-                }, COLLAPSE_DELAY);
-                this.leaveTimers.set(pos, timer);
-              };
-              const collapseAllBubbles = () => {
-                for (const p of Array.from(this.hoveredPos)) {
-                  const pending = this.leaveTimers.get(p);
-                  if (pending) {
-                    clearTimeout(pending);
-                    this.leaveTimers.delete(p);
-                  }
-                  this.hoveredPos.delete(p);
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${p}"]`);
-                  if (el)
-                    el.classList.remove("sr-hovered");
-                }
-              };
-              this.touchstartHandler = (e) => {
-                var _a, _b, _c;
-                const bubble = e.target.closest(".sr-bubble");
-                if (!bubble) {
-                  collapseAllBubbles();
-                  return;
-                }
-                this.touchBubble = bubble;
-                this.touchKey = (_a = bubble.getAttribute("data-sr-key")) != null ? _a : "";
-                this.touchCount = parseInt((_b = bubble.getAttribute("data-sr-count")) != null ? _b : "1", 10);
-                this.touchPos = (_c = bubble.getAttribute("data-sr-from")) != null ? _c : "";
-                this.touchStartY = e.touches[0].clientY;
-                this.touchAccum = 0;
-                this.touchMoved = false;
-              };
-              this.touchmoveHandler = (e) => {
-                var _a;
-                if (!this.touchKey)
-                  return;
-                e.preventDefault();
-                const deltaY = this.touchStartY - e.touches[0].clientY;
-                this.touchAccum += deltaY;
-                this.touchStartY = e.touches[0].clientY;
-                if (Math.abs(this.touchAccum) < this.THRESHOLD)
-                  return;
-                this.touchMoved = true;
-                const direction = this.touchAccum > 0 ? 1 : -1;
-                this.touchAccum = 0;
-                if (this.touchCount < 2)
-                  return;
-                if (this.touchPos && !this.hoveredPos.has(this.touchPos)) {
-                  this.hoveredPos.add(this.touchPos);
-                  const liveBubble = view.dom.querySelector(`.sr-bubble[data-sr-from="${this.touchPos}"]`);
-                  if (liveBubble)
-                    liveBubble.classList.add("sr-hovered");
-                }
-                const current = (_a = plugin.activeWordState[this.touchKey]) != null ? _a : 0;
-                plugin.activeWordState[this.touchKey] = (current + direction + this.touchCount) % this.touchCount;
-                plugin.saveState();
-                view.dispatch({ effects: refreshEffect.of(null) });
-              };
-              this.touchendHandler = (e) => {
-                this.touchBubble = null;
-                const pos = this.touchPos;
-                const key = this.touchKey;
-                if (!key)
-                  return;
-                this.touchKey = "";
-                e.preventDefault();
-                if (this.touchMoved) {
-                  const pending = this.leaveTimers.get(pos);
-                  if (pending)
-                    clearTimeout(pending);
-                  const t = setTimeout(() => {
-                    this.hoveredPos.delete(pos);
-                    this.leaveTimers.delete(pos);
-                    const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                    if (el)
-                      el.classList.remove("sr-hovered");
-                  }, 1200);
-                  this.leaveTimers.set(pos, t);
-                  return;
-                }
-                if (this.hoveredPos.has(pos)) {
-                  this.hoveredPos.delete(pos);
-                  const pending = this.leaveTimers.get(pos);
-                  if (pending) {
-                    clearTimeout(pending);
-                    this.leaveTimers.delete(pos);
-                  }
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                  if (el)
-                    el.classList.remove("sr-hovered");
-                } else {
-                  this.hoveredPos.add(pos);
-                  const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                  if (el)
-                    el.classList.add("sr-hovered");
-                  const t = setTimeout(() => {
-                    this.hoveredPos.delete(pos);
-                    this.leaveTimers.delete(pos);
-                    const bubble2 = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                    if (bubble2)
-                      bubble2.classList.remove("sr-hovered");
-                  }, 3e3);
-                  this.leaveTimers.set(pos, t);
-                }
-              };
-              view.dom.addEventListener("wheel", this.scrollHandler, { passive: false });
-              view.dom.addEventListener("click", this.clickHandler);
-              view.dom.addEventListener("dblclick", this.dblclickHandler);
-              view.dom.addEventListener("mouseover", this.mouseoverHandler);
-              view.dom.addEventListener("mouseout", this.mouseoutHandler);
-              document.addEventListener("touchstart", this.touchstartHandler, { passive: true });
-              document.addEventListener("touchmove", this.touchmoveHandler, { passive: false });
-              document.addEventListener("touchend", this.touchendHandler);
-            }
-            destroy() {
-              document.removeEventListener("touchstart", this.touchstartHandler);
-              document.removeEventListener("touchmove", this.touchmoveHandler);
-              document.removeEventListener("touchend", this.touchendHandler);
-              for (const t of this.leaveTimers.values())
-                clearTimeout(t);
-            }
-            update(update) {
-              const hasRefresh = update.transactions.some(
-                (tr) => tr.effects.some((e) => e.is(refreshEffect))
-              );
-              if (update.docChanged || update.viewportChanged || update.selectionSet || hasRefresh) {
-                this.decorations = this.buildDecorations(update.view);
-                requestAnimationFrame(() => {
-                  for (const pos of this.hoveredPos) {
-                    const el = update.view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-                    if (el)
-                      el.classList.add("sr-hovered");
-                  }
-                });
-              }
-              if (update.docChanged || update.selectionSet) {
-                if (cursorInsideEmptyBraces(update.view)) {
-                  requestAnimationFrame(() => showPresetMenu(update.view, {
-                    customPresets: plugin.customPresets,
-                    onSave: (preset) => {
-                      plugin.customPresets.push(preset);
-                      plugin.saveState();
-                    },
-                    onDelete: (i) => {
-                      plugin.customPresets.splice(i, 1);
-                      plugin.saveState();
-                    }
-                  }));
-                } else if (!isMenuInFormMode()) {
-                  dismissPresetMenu();
-                }
-              }
-            }
-            buildDecorations(view) {
-              var _a, _b;
-              const builder = new import_state.RangeSetBuilder();
-              const text = view.state.doc.toString();
-              const groups = parseSRGroups(text);
-              const selection = view.state.selection;
-              const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
-              for (const group of groups) {
-                const key = groupKey(group, filePath, group.from);
-                if (!(key in plugin.activeWordState)) {
-                  plugin.activeWordState[key] = 0;
-                }
-                const cursorInside = selection.ranges.some(
-                  (r) => r.from <= group.to && r.to >= group.from
-                );
-                if (cursorInside)
-                  continue;
-                const index = plugin.activeWordState[key];
-                builder.add(
-                  group.from,
-                  group.to,
-                  import_view2.Decoration.replace({
-                    widget: new SRWidget(index, group.alternatives, key, group.from)
-                  })
-                );
-              }
-              return builder.finish();
-            }
-          },
-          { decorations: (v) => v.decorations }
-        )
-      );
+      this.registerEditorExtension(bubbleExtension(this, notify));
       this.registerMarkdownPostProcessor(
         buildReadingProcessor(this.app, notify, this.activeWordState)
       );
@@ -1024,10 +983,10 @@ var ScrollableReplacementPlugin = class extends import_obsidian.Plugin {
       throw e;
     }
   }
-  async onunload() {
+  onunload() {
     dismissPresetMenu();
     document.querySelectorAll(".sr-popup, .sr-toast").forEach((el) => el.remove());
-    await this.saveState();
+    void this.saveState();
   }
   async loadState() {
     var _a, _b;

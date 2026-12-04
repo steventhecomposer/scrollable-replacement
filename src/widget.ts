@@ -18,8 +18,7 @@ export class SRWidget extends WidgetType {
     const count = this.alternatives.length;
     const i = this.activeIndex;
 
-    const wrap = document.createElement("span");
-    wrap.className = "sr-bubble";
+    const wrap = createSpan({ cls: "sr-bubble" });
     wrap.setAttribute("data-sr-key", this.groupKey);
     wrap.setAttribute("data-sr-from", String(this.from));
     wrap.setAttribute("data-sr-count", String(count));
@@ -35,10 +34,7 @@ export class SRWidget extends WidgetType {
 
     for (const slot of slots) {
       const idx = (i + slot.offset + count * 10) % count;
-      const word = document.createElement("span");
-      word.className = slot.cls;
-      word.textContent = this.alternatives[idx];
-      wrap.appendChild(word);
+      wrap.createSpan({ cls: slot.cls, text: this.alternatives[idx] });
     }
 
     return wrap;

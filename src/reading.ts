@@ -48,7 +48,7 @@ function replaceInTextNode(
   const parent = textNode.parentNode;
   if (!parent) return;
 
-  const fragment = document.createDocumentFragment();
+  const fragment = createFragment();
   let cursor = 0;
 
   for (const group of groups) {
@@ -62,8 +62,7 @@ function replaceInTextNode(
     const index = activeWordState[key];
     const word = group.alternatives[index] ?? group.alternatives[0];
 
-    const bubble = document.createElement("span");
-    bubble.className = "sr-bubble sr-reading-bubble";
+    const bubble = createSpan({ cls: "sr-bubble sr-reading-bubble" });
     bubble.setAttribute("data-sr-key", key);
     bubble.setAttribute("data-sr-count", String(group.alternatives.length));
 
@@ -77,15 +76,12 @@ function replaceInTextNode(
     ];
     for (const slot of slots) {
       const idx = (index + slot.offset + count * 10) % count;
-      const wordEl = document.createElement("span");
-      wordEl.className = slot.cls;
-      wordEl.textContent = group.alternatives[idx];
-      bubble.appendChild(wordEl);
+      bubble.createSpan({ cls: slot.cls, text: group.alternatives[idx] });
     }
 
     // Hover expand/collapse for reading view
     bubble.addEventListener("mouseenter", () => bubble.classList.add("sr-hovered"));
-    bubble.addEventListener("mouseleave", () => setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
+    bubble.addEventListener("mouseleave", () => window.setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
 
     bubble.addEventListener("click", () => {
       showLockPopup({

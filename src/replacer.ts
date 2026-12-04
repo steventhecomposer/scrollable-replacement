@@ -9,8 +9,8 @@ function buildGroupRegex(raw: string): RegExp {
   return new RegExp(escapeRegex(raw), "g");
 }
 
-export async function checkVaultMatches(app: App, raw: string): Promise<string[]> {
-  const activeFile = app.workspace.getActiveFile();
+export async function checkVaultMatches(app: App, raw: string, includeActive = false): Promise<string[]> {
+  const activeFile = includeActive ? null : app.workspace.getActiveFile();
   const files = app.vault.getMarkdownFiles();
   const matches: string[] = [];
   for (const file of files) {

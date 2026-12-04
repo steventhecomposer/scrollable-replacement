@@ -45,8 +45,8 @@
 }
 
 /* Ghost words — hidden by default, revealed by JS on mouseenter */
-.sr-ghost {
-  display: none !important;
+.sr-bubble .sr-ghost {
+  display: none;
   font-size: 0.78em;
   line-height: 1.3;
   white-space: nowrap;
@@ -54,7 +54,7 @@
 }
 
 .sr-bubble.sr-hovered .sr-ghost {
-  display: block !important;
+  display: block;
 }
 
 .sr-ghost-near  { opacity: 0.38; }
@@ -333,6 +333,8 @@
 }
 
 .sr-popup-word.sr-popup-note {
+  max-width: 280px;
+  white-space: normal;
   font-weight: normal;
   font-size: 0.88em;
 }

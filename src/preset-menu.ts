@@ -28,15 +28,16 @@ export interface PresetMenuCallbacks {
   onDelete: (index: number) => void;
 }
 
+// Removes the open menu's document listeners.
+let cleanupMenu: (() => void) | null = null;
+
 export function showPresetMenu(view: EditorView, cb: PresetMenuCallbacks): void {
   // Don't replace the add-form while the user is typing in it
   const existing = document.getElementById("sr-preset-menu");
   if (existing?.dataset.mode === "form") return;
   dismissPresetMenu();
 
-  const menu = document.createElement("div");
-  menu.id = "sr-preset-menu";
-  menu.className = "sr-preset-menu";
+  const menu = createDiv({ cls: "sr-preset-menu", attr: { id: "sr-preset-menu" } });
 
   const applyInner = (inner: string) => {
     if (!inner) return;
@@ -68,9 +69,7 @@ export function showPresetMenu(view: EditorView, cb: PresetMenuCallbacks): void 
       });
 
       // Delete button
-      const del = document.createElement("button");
-      del.className = "sr-preset-delete";
-      del.textContent = "×";
+      const del = createEl("button", { cls: "sr-preset-delete", text: "×" });
       del.title = "Delete preset";
       del.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -90,7 +89,7 @@ export function showPresetMenu(view: EditorView, cb: PresetMenuCallbacks): void 
     showAddForm(menu, (preset) => {
       cb.onSave(preset);
       dismissPresetMenu();
-      showPresetMenu(view, { ...cb, customPresets: [...cb.customPresets, preset] });
+      showPresetMenu(view, cb); // cb.customPresets already mutated by onSave
     });
   });
   menu.appendChild(addItem);
@@ -106,38 +105,22 @@ function makeItem(
   custom: boolean,
   onClick: () => void
 ): HTMLElement {
-  const item = document.createElement("div");
-  item.className = "sr-preset-item" + (custom ? " sr-preset-custom" : "");
-
-  const labelEl = document.createElement("span");
-  labelEl.className = "sr-preset-label";
-  labelEl.textContent = label;
-
-  const detailEl = document.createElement("span");
-  detailEl.className = "sr-preset-detail";
-  detailEl.textContent = detail;
-
-  item.appendChild(labelEl);
-  item.appendChild(detailEl);
+  const item = createDiv({ cls: "sr-preset-item" + (custom ? " sr-preset-custom" : "") });
+  item.createSpan({ cls: "sr-preset-label", text: label });
+  item.createSpan({ cls: "sr-preset-detail", text: detail });
   item.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); onClick(); });
   return item;
 }
 
 function makeDivider(label?: string): HTMLElement {
-  const div = document.createElement("div");
-  div.className = "sr-preset-divider";
-  if (label) div.textContent = label;
-  return div;
+  return createDiv({ cls: "sr-preset-divider", text: label });
 }
 
 function showAddForm(menu: HTMLElement, onSave: (p: CustomPreset) => void): void {
   menu.dataset.mode = "form";
   menu.replaceChildren();
 
-  const title = document.createElement("div");
-  title.className = "sr-preset-divider";
-  title.textContent = "New preset";
-  menu.appendChild(title);
+  menu.createDiv({ cls: "sr-preset-divider", text: "New preset" });
 
   const labelInput = makeInput("Name  e.g. A / B / C");
   const altsInput  = makeInput("Options  e.g. A | B | C");
@@ -145,47 +128,26 @@ function showAddForm(menu: HTMLElement, onSave: (p: CustomPreset) => void): void
   menu.appendChild(altsInput);
 
   // Per-page toggle
-  const toggleRow = document.createElement("div");
-  toggleRow.className = "sr-preset-toggle-row";
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.id = "sr-local-toggle";
+  const toggleRow = menu.createDiv({ cls: "sr-preset-toggle-row" });
+  const checkbox = toggleRow.createEl("input", { type: "checkbox", attr: { id: "sr-local-toggle" } });
   checkbox.checked = true;
-
-  const toggleLabel = document.createElement("label");
-  toggleLabel.htmlFor = "sr-local-toggle";
-  toggleLabel.textContent = "Per page (independent per note)";
-
-  toggleRow.appendChild(checkbox);
-  toggleRow.appendChild(toggleLabel);
-  menu.appendChild(toggleRow);
+  toggleRow.createEl("label", { text: "Per page (independent per note)", attr: { for: "sr-local-toggle" } });
 
   // Buttons
-  const btnRow = document.createElement("div");
-  btnRow.className = "sr-preset-btn-row";
-
-  const saveBtn = document.createElement("button");
-  saveBtn.className = "sr-preset-save-btn mod-cta";
-  saveBtn.textContent = "Save";
-
-  const cancelBtn = document.createElement("button");
-  cancelBtn.className = "sr-preset-cancel-btn";
-  cancelBtn.textContent = "Cancel";
-
-  btnRow.appendChild(saveBtn);
-  btnRow.appendChild(cancelBtn);
-  menu.appendChild(btnRow);
+  const btnRow = menu.createDiv({ cls: "sr-preset-btn-row" });
+  const saveBtn = btnRow.createEl("button", { cls: "sr-preset-save-btn mod-cta", text: "Save" });
+  const cancelBtn = btnRow.createEl("button", { cls: "sr-preset-cancel-btn", text: "Cancel" });
 
   labelInput.focus();
 
   saveBtn.addEventListener("mousedown", (e) => {
     e.preventDefault();
-    const label = (labelInput as HTMLInputElement).value.trim();
-    const alts  = (altsInput  as HTMLInputElement).value.trim();
+    e.stopPropagation(); // otherwise the reopened menu reads this as an outside click
+    const label = labelInput.value.trim();
+    const alts  = altsInput.value.trim();
     if (!label || !alts) return;
 
-    const local = (checkbox as HTMLInputElement).checked;
+    const local = checkbox.checked;
     const alternatives = alts.split("|").map(s => s.trim()).filter(Boolean).join("|");
     const inner = (local ? "!" : "") + alternatives;
 
@@ -199,10 +161,7 @@ function showAddForm(menu: HTMLElement, onSave: (p: CustomPreset) => void): void
 }
 
 function makeInput(placeholder: string): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.placeholder = placeholder;
-  input.className = "sr-preset-input";
+  const input = createEl("input", { type: "text", placeholder, cls: "sr-preset-input" });
   // Prevent keydown events from propagating to the menu keyboard handler
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { dismissPresetMenu(); return; }
@@ -222,7 +181,7 @@ function positionMenu(menu: HTMLElement, view: EditorView): void {
     top = coords.bottom + 4;
     left = coords.left;
   } else {
-    const cursorEl = view.dom.querySelector(".cm-cursor, .cm-cursor-primary") as HTMLElement | null;
+    const cursorEl = view.dom.querySelector<HTMLElement>(".cm-cursor, .cm-cursor-primary");
     if (cursorEl) {
       const r = cursorEl.getBoundingClientRect();
       if (r.top) { top = r.bottom + 4; left = r.left; }
@@ -237,7 +196,7 @@ function positionMenu(menu: HTMLElement, view: EditorView): void {
 }
 
 function attachKeyboard(menu: HTMLElement, cb: PresetMenuCallbacks, view: EditorView): void {
-  const getItems = () => Array.from(menu.querySelectorAll(".sr-preset-item")) as HTMLElement[];
+  const getItems = () => Array.from(menu.querySelectorAll<HTMLElement>(".sr-preset-item"));
   let activeIndex = -1;
 
   const setActive = (i: number) => {
@@ -267,7 +226,7 @@ function attachKeyboard(menu: HTMLElement, cb: PresetMenuCallbacks, view: Editor
     if (m && !m.contains(e.target as Node)) dismissPresetMenu();
   };
 
-  (menu as any)._cleanup = () => {
+  cleanupMenu = () => {
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("mousedown", onOutside);
   };
@@ -283,7 +242,8 @@ export function isMenuInFormMode(): boolean {
 export function dismissPresetMenu(): void {
   const menu = document.getElementById("sr-preset-menu");
   if (!menu) return;
-  (menu as any)._cleanup?.();
+  cleanupMenu?.();
+  cleanupMenu = null;
   menu.remove();
 }
 

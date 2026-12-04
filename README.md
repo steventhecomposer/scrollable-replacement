@@ -1,5 +1,7 @@
 # Scrollable Replacement
 
+[![bySteven.org](https://img.shields.io/badge/bySteven.org-060606?style=flat-square&labelColor=060606&color=a78bfa)](https://bysteven.org)
+
 **Keep competing words in one bubble while you write. Decide later.**
 
 Made for writers who think faster than they decide, by [Steven Villacís](https://bysteven.org).
@@ -24,7 +26,8 @@ The company will be called {{Selfless | Integral | Formless}}.
 - Works on desktop and mobile.
 
 > **Locking rewrites your notes.** "This note" and "Entire vault" replace every identical
-> bubble with the chosen word. "Entire vault" acts straight away, so keep a backup.
+> bubble with the chosen word. "Entire vault" lists the notes
+> and asks before it writes. Keep a backup.
 
 ## Install
 
@@ -43,4 +46,6 @@ npm install
 npm run build
 ```
 
-MIT licence. Free, for the world.
+---
+
+**A [bySteven.org](https://bysteven.org) project.** Free, for the world. MIT licence.
