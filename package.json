@@ -1,6 +1,6 @@
 {
   "name": "scrollable-replacement",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Scrollable Replacement, an Obsidian plugin",
   "main": "main.js",
   "scripts": {

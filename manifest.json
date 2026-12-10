@@ -1,7 +1,7 @@
 {
   "id": "scrollable-replacement",
   "name": "Scrollable Replacement",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minAppVersion": "1.4.0",
   "description": "Keep competing words in one bubble while you write. Scroll to cycle, click to lock one in.",
   "author": "bySteven.org",

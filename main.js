@@ -29,8 +29,10 @@ var import_state = require("@codemirror/state");
 // src/parser.ts
 var SR_REGEX = /\{\{(!?)([^}]+)\}\}/g;
 function parseSRGroups(text) {
+  var _a;
   const groups = [];
   let match;
+  const seen = /* @__PURE__ */ new Map();
   SR_REGEX.lastIndex = 0;
   while ((match = SR_REGEX.exec(text)) !== null) {
     const isLocal = match[1] === "!";
@@ -38,25 +40,58 @@ function parseSRGroups(text) {
     const alternatives = inner.split("|").map((s) => s.trim()).filter((s) => s.length > 0);
     if (alternatives.length < 1)
       continue;
+    const words = alternatives.join("|");
+    const ordinal = isLocal ? (_a = seen.get(words)) != null ? _a : 0 : 0;
+    if (isLocal)
+      seen.set(words, ordinal + 1);
     groups.push({
       from: match.index,
       to: match.index + match[0].length,
       alternatives,
       raw: match[0],
-      isLocal
+      isLocal,
+      ordinal
     });
   }
   return groups;
 }
-function groupKey(group, filePath, position) {
-  if (group.isLocal && filePath !== void 0 && position !== void 0) {
-    return `local::${filePath}::${position}`;
+function groupKey(group, filePath) {
+  const words = group.alternatives.join("|");
+  if (group.isLocal && filePath !== void 0) {
+    return `local::${filePath}::${words}::${group.ordinal}`;
   }
-  return group.alternatives.join("|");
+  return words;
+}
+function wordIndex(state, group, key, filePath, position) {
+  var _a, _b;
+  const legacy = group.isLocal ? state[`local::${filePath}::${position}`] : void 0;
+  return ((_b = (_a = state[key]) != null ? _a : legacy) != null ? _b : 0) % group.alternatives.length;
 }
 
 // src/widget.ts
 var import_view = require("@codemirror/view");
+
+// src/wheel.ts
+var SLOTS = [
+  { offset: -2, min: 5, cls: "sr-word sr-ghost sr-ghost-far" },
+  { offset: -1, min: 3, cls: "sr-word sr-ghost sr-ghost-near" },
+  { offset: 0, min: 1, cls: "sr-word sr-word-active" },
+  { offset: 1, min: 2, cls: "sr-word sr-ghost sr-ghost-near" },
+  { offset: 2, min: 4, cls: "sr-word sr-ghost sr-ghost-far" }
+];
+function fillWheel(bubble, words, index) {
+  const count = words.length;
+  while (bubble.children.length < SLOTS.length)
+    bubble.createSpan();
+  SLOTS.forEach((slot, i) => {
+    const span = bubble.children[i];
+    span.className = count >= slot.min ? slot.cls : `${slot.cls} sr-unused`;
+    span.textContent = words[(index + slot.offset + count * 10) % count];
+  });
+  bubble.setAttribute("data-sr-count", String(count));
+}
+
+// src/widget.ts
 var SRWidget = class extends import_view.WidgetType {
   constructor(activeIndex, alternatives, groupKey2, from) {
     super();
@@ -66,27 +101,18 @@ var SRWidget = class extends import_view.WidgetType {
     this.from = from;
   }
   eq(other) {
-    return other.activeIndex === this.activeIndex && other.from === this.from;
+    return other.activeIndex === this.activeIndex && other.from === this.from && other.groupKey === this.groupKey && other.alternatives.join("|") === this.alternatives.join("|");
   }
   toDOM() {
-    const count = this.alternatives.length;
-    const i = this.activeIndex;
     const wrap = createSpan({ cls: "sr-bubble" });
-    wrap.setAttribute("data-sr-key", this.groupKey);
-    wrap.setAttribute("data-sr-from", String(this.from));
-    wrap.setAttribute("data-sr-count", String(count));
-    const slots = [
-      { offset: -2, cls: "sr-word sr-ghost sr-ghost-far" },
-      { offset: -1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset: 0, cls: "sr-word sr-word-active" },
-      { offset: 1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset: 2, cls: "sr-word sr-ghost sr-ghost-far" }
-    ];
-    for (const slot of slots) {
-      const idx = (i + slot.offset + count * 10) % count;
-      wrap.createSpan({ cls: slot.cls, text: this.alternatives[idx] });
-    }
+    this.updateDOM(wrap);
     return wrap;
+  }
+  updateDOM(dom) {
+    dom.setAttribute("data-sr-key", this.groupKey);
+    dom.setAttribute("data-sr-from", String(this.from));
+    fillWheel(dom, this.alternatives, this.activeIndex);
+    return true;
   }
   ignoreEvent() {
     return false;
@@ -297,12 +323,22 @@ function positionPopup(popup, anchor) {
 }
 
 // src/reading.ts
-function buildReadingProcessor(app, notify, activeWordState) {
-  return function(el, _ctx) {
-    processNode(el, app, notify, activeWordState);
+var THRESHOLD = 50;
+function buildReadingProcessor(app, notify, state, save) {
+  return function(el, ctx) {
+    const seen = /* @__PURE__ */ new Map();
+    const info = ctx.getSectionInfo(el);
+    if (info) {
+      const above = info.text.split("\n").slice(0, info.lineStart).join("\n");
+      for (const g of parseSRGroups(above)) {
+        if (g.isLocal)
+          seen.set(g.alternatives.join("|"), g.ordinal + 1);
+      }
+    }
+    processNode(el, { app, notify, state, save, path: ctx.sourcePath, seen });
   };
 }
-function processNode(root, app, notify, activeWordState) {
+function processNode(root, env) {
   var _a;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const targets = [];
@@ -313,10 +349,10 @@ function processNode(root, app, notify, activeWordState) {
     }
   }
   for (const textNode of targets) {
-    replaceInTextNode(textNode, app, notify, activeWordState);
+    replaceInTextNode(textNode, env);
   }
 }
-function replaceInTextNode(textNode, app, notify, activeWordState) {
+function replaceInTextNode(textNode, env) {
   var _a, _b;
   const text = (_a = textNode.nodeValue) != null ? _a : "";
   const groups = parseSRGroups(text);
@@ -331,48 +367,76 @@ function replaceInTextNode(textNode, app, notify, activeWordState) {
     if (group.from > cursor) {
       fragment.appendChild(document.createTextNode(text.slice(cursor, group.from)));
     }
-    const key = groupKey(group);
-    if (!(key in activeWordState))
-      activeWordState[key] = 0;
-    const index = activeWordState[key];
-    const word = (_b = group.alternatives[index]) != null ? _b : group.alternatives[0];
-    const bubble = createSpan({ cls: "sr-bubble sr-reading-bubble" });
-    bubble.setAttribute("data-sr-key", key);
-    bubble.setAttribute("data-sr-count", String(group.alternatives.length));
-    const count = group.alternatives.length;
-    const slots = [
-      { offset: -2, cls: "sr-word sr-ghost sr-ghost-far" },
-      { offset: -1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset: 0, cls: "sr-word sr-word-active" },
-      { offset: 1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset: 2, cls: "sr-word sr-ghost sr-ghost-far" }
-    ];
-    for (const slot of slots) {
-      const idx = (index + slot.offset + count * 10) % count;
-      bubble.createSpan({ cls: slot.cls, text: group.alternatives[idx] });
+    if (group.isLocal) {
+      const words = group.alternatives.join("|");
+      group.ordinal = (_b = env.seen.get(words)) != null ? _b : 0;
+      env.seen.set(words, group.ordinal + 1);
     }
-    bubble.addEventListener("mouseenter", () => bubble.classList.add("sr-hovered"));
-    bubble.addEventListener("mouseleave", () => window.setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
-    bubble.addEventListener("click", () => {
-      showLockPopup({
-        app,
-        notify,
-        word,
-        raw: group.raw,
-        instanceFrom: -1,
-        instanceTo: -1,
-        anchorEl: bubble,
-        onClose: () => {
-        }
-      });
-    });
-    fragment.appendChild(bubble);
+    fragment.appendChild(makeBubble(group, env));
     cursor = group.to;
   }
   if (cursor < text.length) {
     fragment.appendChild(document.createTextNode(text.slice(cursor)));
   }
   parent.replaceChild(fragment, textNode);
+}
+function makeBubble(group, env) {
+  const key = groupKey(group, env.path);
+  const count = group.alternatives.length;
+  const current = () => wordIndex(env.state, group, key);
+  const bubble = createSpan({ cls: "sr-bubble sr-reading-bubble" });
+  bubble.setAttribute("data-sr-key", key);
+  fillWheel(bubble, group.alternatives, current());
+  const step = (direction) => {
+    if (count < 2)
+      return;
+    env.state[key] = (current() + direction + count) % count;
+    fillWheel(bubble, group.alternatives, env.state[key]);
+    env.save();
+  };
+  let wheel = 0;
+  bubble.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    wheel += e.deltaY;
+    if (Math.abs(wheel) < THRESHOLD)
+      return;
+    step(wheel < 0 ? -1 : 1);
+    wheel = 0;
+  }, { passive: false });
+  let lastY = 0;
+  let swipe = 0;
+  bubble.addEventListener("touchstart", (e) => {
+    lastY = e.touches[0].clientY;
+    swipe = 0;
+    bubble.classList.add("sr-hovered");
+  }, { passive: true });
+  bubble.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    swipe += lastY - e.touches[0].clientY;
+    lastY = e.touches[0].clientY;
+    if (Math.abs(swipe) < THRESHOLD)
+      return;
+    step(swipe > 0 ? 1 : -1);
+    swipe = 0;
+  }, { passive: false });
+  bubble.addEventListener("mouseenter", () => bubble.classList.add("sr-hovered"));
+  bubble.addEventListener("mouseleave", () => window.setTimeout(() => bubble.classList.remove("sr-hovered"), 250));
+  bubble.addEventListener("click", () => {
+    showLockPopup({
+      app: env.app,
+      notify: env.notify,
+      word: group.alternatives[current()],
+      raw: group.raw,
+      instanceFrom: -1,
+      instanceTo: -1,
+      anchorEl: bubble,
+      onClose: () => {
+      }
+    });
+  });
+  return bubble;
 }
 
 // src/preset-menu.ts
@@ -620,6 +684,20 @@ function showToast(msg) {
 // main.ts
 var refreshEffect = import_state.StateEffect.define();
 var COLLAPSE_DELAY = 250;
+function pathOf(plugin, view) {
+  var _a, _b, _c, _d;
+  const info = import_obsidian.editorInfoField ? view.state.field(import_obsidian.editorInfoField, false) : void 0;
+  return (_d = (_c = (_a = info == null ? void 0 : info.file) == null ? void 0 : _a.path) != null ? _c : (_b = plugin.app.workspace.getActiveFile()) == null ? void 0 : _b.path) != null ? _d : "";
+}
+function findGroup(plugin, view, bubble) {
+  const from = Number(bubble.getAttribute("data-sr-from"));
+  const group = parseSRGroups(view.state.doc.toString()).find((g) => g.from === from);
+  if (!group)
+    return null;
+  const path = pathOf(plugin, view);
+  const key = groupKey(group, path);
+  return { group, key, index: wordIndex(plugin.activeWordState, group, key, path, from) };
+}
 function bubbleExtension(plugin, notify) {
   return import_view2.ViewPlugin.fromClass(
     class {
@@ -639,7 +717,7 @@ function bubbleExtension(plugin, notify) {
         this.longPressTimer = null;
         this.decorations = this.buildDecorations(view);
         this.scrollHandler = (e) => {
-          var _a, _b, _c, _d;
+          var _a, _b, _c;
           const bubble = e.target.closest(".sr-bubble");
           if (!bubble)
             return;
@@ -654,10 +732,12 @@ function bubbleExtension(plugin, notify) {
             return;
           const direction = this.accumulated[key] < 0 ? -1 : 1;
           this.accumulated[key] = 0;
-          const current = (_c = plugin.activeWordState[key]) != null ? _c : 0;
-          plugin.activeWordState[key] = (current + direction + count) % count;
+          const found = findGroup(plugin, view, bubble);
+          if (!found)
+            return;
+          plugin.activeWordState[key] = (found.index + direction + count) % count;
           void plugin.saveState();
-          const pos = (_d = bubble.getAttribute("data-sr-from")) != null ? _d : key;
+          const pos = (_c = bubble.getAttribute("data-sr-from")) != null ? _c : key;
           this.hoveredPos.add(pos);
           const existing = this.leaveTimers.get(pos);
           if (existing)
@@ -676,29 +756,16 @@ function bubbleExtension(plugin, notify) {
           }
           this.hoveredPos.clear();
         };
-        this.clickHandler = (e) => {
-          var _a, _b, _c, _d;
-          const bubble = e.target.closest(".sr-bubble");
-          if (!bubble) {
-            collapseAll();
+        const openPopup = (bubble) => {
+          const found = findGroup(plugin, view, bubble);
+          if (!found)
             return;
-          }
-          const key = bubble.getAttribute("data-sr-key");
-          if (!key)
-            return;
-          const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
-          const text = view.state.doc.toString();
-          const groups = parseSRGroups(text);
-          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
-          if (!group)
-            return;
-          const index = (_c = plugin.activeWordState[key]) != null ? _c : 0;
-          const word = (_d = group.alternatives[index]) != null ? _d : group.alternatives[0];
+          const { group, index } = found;
           collapseAll();
           showLockPopup({
             app: plugin.app,
             notify,
-            word,
+            word: group.alternatives[index],
             raw: group.raw,
             instanceFrom: group.from,
             instanceTo: group.to,
@@ -707,21 +774,23 @@ function bubbleExtension(plugin, notify) {
             }
           });
         };
+        this.clickHandler = (e) => {
+          const bubble = e.target.closest(".sr-bubble");
+          if (!bubble) {
+            collapseAll();
+            return;
+          }
+          openPopup(bubble);
+        };
         this.dblclickHandler = (e) => {
-          var _a, _b, _c;
+          var _a, _b;
           const bubble = e.target.closest(".sr-bubble");
           if (!bubble)
             return;
-          const key = bubble.getAttribute("data-sr-key");
-          if (!key)
-            return;
-          const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
-          const text = view.state.doc.toString();
-          const groups = parseSRGroups(text);
-          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
+          const group = (_a = findGroup(plugin, view, bubble)) == null ? void 0 : _a.group;
           if (!group)
             return;
-          (_c = document.querySelector(".sr-popup")) == null ? void 0 : _c.remove();
+          (_b = document.querySelector(".sr-popup")) == null ? void 0 : _b.remove();
           collapseAll();
           view.dispatch({ selection: { anchor: group.from + 2 } });
           view.focus();
@@ -786,6 +855,7 @@ function bubbleExtension(plugin, notify) {
           var _a, _b, _c;
           const bubble = e.target.closest(".sr-bubble");
           if (!bubble) {
+            this.touchKey = "";
             collapseAllBubbles();
             return;
           }
@@ -798,10 +868,10 @@ function bubbleExtension(plugin, notify) {
           this.touchMoved = false;
         };
         this.touchmoveHandler = (e) => {
-          var _a;
-          if (!this.touchKey)
+          if (!this.touchKey || !this.touchBubble)
             return;
           e.preventDefault();
+          e.stopPropagation();
           const deltaY = this.touchStartY - e.touches[0].clientY;
           this.touchAccum += deltaY;
           this.touchStartY = e.touches[0].clientY;
@@ -818,12 +888,15 @@ function bubbleExtension(plugin, notify) {
             if (liveBubble)
               liveBubble.classList.add("sr-hovered");
           }
-          const current = (_a = plugin.activeWordState[this.touchKey]) != null ? _a : 0;
-          plugin.activeWordState[this.touchKey] = (current + direction + this.touchCount) % this.touchCount;
+          const found = findGroup(plugin, view, this.touchBubble);
+          if (!found)
+            return;
+          plugin.activeWordState[this.touchKey] = (found.index + direction + this.touchCount) % this.touchCount;
           void plugin.saveState();
           view.dispatch({ effects: refreshEffect.of(null) });
         };
         this.touchendHandler = (e) => {
+          const bubble = this.touchBubble;
           this.touchBubble = null;
           const pos = this.touchPos;
           const key = this.touchKey;
@@ -845,16 +918,11 @@ function bubbleExtension(plugin, notify) {
             this.leaveTimers.set(pos, t);
             return;
           }
+          if (e.type === "touchcancel")
+            return;
           if (this.hoveredPos.has(pos)) {
-            this.hoveredPos.delete(pos);
-            const pending = this.leaveTimers.get(pos);
-            if (pending) {
-              window.clearTimeout(pending);
-              this.leaveTimers.delete(pos);
-            }
-            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-            if (el)
-              el.classList.remove("sr-hovered");
+            if (bubble)
+              openPopup(bubble);
           } else {
             this.hoveredPos.add(pos);
             const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
@@ -870,19 +938,31 @@ function bubbleExtension(plugin, notify) {
             this.leaveTimers.set(pos, t);
           }
         };
-        view.dom.addEventListener("wheel", this.scrollHandler, { passive: false });
-        view.dom.addEventListener("click", this.clickHandler);
-        view.dom.addEventListener("dblclick", this.dblclickHandler);
-        view.dom.addEventListener("mouseover", this.mouseoverHandler);
-        view.dom.addEventListener("mouseout", this.mouseoutHandler);
-        document.addEventListener("touchstart", this.touchstartHandler, { passive: true });
-        document.addEventListener("touchmove", this.touchmoveHandler, { passive: false });
-        document.addEventListener("touchend", this.touchendHandler);
+        const keepBubble = (e) => {
+          if (e.target.closest(".sr-bubble"))
+            e.preventDefault();
+        };
+        const events = [
+          ["mousedown", keepBubble, true],
+          ["wheel", this.scrollHandler, { passive: false }],
+          ["click", this.clickHandler],
+          ["dblclick", this.dblclickHandler],
+          ["mouseover", this.mouseoverHandler],
+          ["mouseout", this.mouseoutHandler],
+          ["touchstart", this.touchstartHandler, { passive: true }],
+          ["touchmove", this.touchmoveHandler, { passive: false }],
+          ["touchend", this.touchendHandler],
+          ["touchcancel", this.touchendHandler]
+        ];
+        for (const [name, fn, options] of events)
+          view.dom.addEventListener(name, fn, options);
+        this.removeListeners = () => {
+          for (const [name, fn, options] of events)
+            view.dom.removeEventListener(name, fn, options);
+        };
       }
       destroy() {
-        document.removeEventListener("touchstart", this.touchstartHandler);
-        document.removeEventListener("touchmove", this.touchmoveHandler);
-        document.removeEventListener("touchend", this.touchendHandler);
+        this.removeListeners();
         for (const t of this.leaveTimers.values())
           window.clearTimeout(t);
       }
@@ -919,23 +999,19 @@ function bubbleExtension(plugin, notify) {
         }
       }
       buildDecorations(view) {
-        var _a, _b;
         const builder = new import_state.RangeSetBuilder();
         const text = view.state.doc.toString();
         const groups = parseSRGroups(text);
         const selection = view.state.selection;
-        const filePath = (_b = (_a = plugin.app.workspace.getActiveFile()) == null ? void 0 : _a.path) != null ? _b : "";
+        const filePath = pathOf(plugin, view);
         for (const group of groups) {
-          const key = groupKey(group, filePath, group.from);
-          if (!(key in plugin.activeWordState)) {
-            plugin.activeWordState[key] = 0;
-          }
+          const key = groupKey(group, filePath);
           const cursorInside = selection.ranges.some(
             (r) => r.from <= group.to && r.to >= group.from
           );
           if (cursorInside)
             continue;
-          const index = plugin.activeWordState[key];
+          const index = wordIndex(plugin.activeWordState, group, key, filePath, group.from);
           builder.add(
             group.from,
             group.to,
@@ -976,7 +1052,7 @@ var ScrollableReplacementPlugin = class extends import_obsidian.Plugin {
       );
       this.registerEditorExtension(bubbleExtension(this, notify));
       this.registerMarkdownPostProcessor(
-        buildReadingProcessor(this.app, notify, this.activeWordState)
+        buildReadingProcessor(this.app, notify, this.activeWordState, () => void this.saveState())
       );
     } catch (e) {
       console.error("Scrollable Replacement failed to load:", e);

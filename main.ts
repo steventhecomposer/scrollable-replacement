@@ -1,10 +1,10 @@
-import { Plugin } from "obsidian";
+import { Plugin, editorInfoField } from "obsidian";
 import {
   ViewPlugin, EditorView, ViewUpdate,
   Decoration, DecorationSet
 } from "@codemirror/view";
 import { RangeSetBuilder, StateEffect } from "@codemirror/state";
-import { parseSRGroups, groupKey } from "./src/parser";
+import { parseSRGroups, groupKey, wordIndex } from "./src/parser";
 import { SRWidget } from "./src/widget";
 import { showLockPopup } from "./src/popup";
 import { buildReadingProcessor } from "./src/reading";
@@ -14,6 +14,21 @@ import { showToast } from "./src/toast";
 
 const refreshEffect = StateEffect.define<null>();
 const COLLAPSE_DELAY = 250;
+
+// The note shown in this editor, which is not always the active one (split panes).
+function pathOf(plugin: ScrollableReplacementPlugin, view: EditorView): string {
+  const info = editorInfoField ? view.state.field(editorInfoField, false) : undefined;
+  return info?.file?.path ?? plugin.app.workspace.getActiveFile()?.path ?? "";
+}
+
+function findGroup(plugin: ScrollableReplacementPlugin, view: EditorView, bubble: HTMLElement) {
+  const from = Number(bubble.getAttribute("data-sr-from"));
+  const group = parseSRGroups(view.state.doc.toString()).find((g) => g.from === from);
+  if (!group) return null;
+  const path = pathOf(plugin, view);
+  const key = groupKey(group, path);
+  return { group, key, index: wordIndex(plugin.activeWordState, group, key, path, from) };
+}
 
 function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: string) => void) {
   return ViewPlugin.fromClass(
@@ -27,6 +42,7 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
       private touchstartHandler: (e: TouchEvent) => void;
       private touchmoveHandler: (e: TouchEvent) => void;
       private touchendHandler: (e: TouchEvent) => void;
+      private removeListeners: () => void;
       private accumulated: Record<string, number> = {};
       private readonly THRESHOLD = 50;
 
@@ -64,8 +80,9 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
           const direction = this.accumulated[key] < 0 ? -1 : 1;
           this.accumulated[key] = 0;
 
-          const current = plugin.activeWordState[key] ?? 0;
-          plugin.activeWordState[key] = (current + direction + count) % count;
+          const found = findGroup(plugin, view, bubble);
+          if (!found) return;
+          plugin.activeWordState[key] = (found.index + direction + count) % count;
           void plugin.saveState();
 
           const pos = bubble.getAttribute("data-sr-from") ?? key;
@@ -88,29 +105,17 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
         };
 
         // --- Single click: show lock popup ---
-        this.clickHandler = (e: MouseEvent) => {
-          const bubble = (e.target as HTMLElement).closest<HTMLElement>(".sr-bubble");
-
-          if (!bubble) { collapseAll(); return; }
-
-          const key = bubble.getAttribute("data-sr-key");
-          if (!key) return;
-
-          const filePath = plugin.app.workspace.getActiveFile()?.path ?? "";
-          const text = view.state.doc.toString();
-          const groups = parseSRGroups(text);
-          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
-          if (!group) return;
-
-          const index = plugin.activeWordState[key] ?? 0;
-          const word = group.alternatives[index] ?? group.alternatives[0];
+        const openPopup = (bubble: HTMLElement) => {
+          const found = findGroup(plugin, view, bubble);
+          if (!found) return;
+          const { group, index } = found;
 
           collapseAll();
 
           showLockPopup({
             app: plugin.app,
             notify,
-            word,
+            word: group.alternatives[index],
             raw: group.raw,
             instanceFrom: group.from,
             instanceTo: group.to,
@@ -119,18 +124,18 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
           });
         };
 
+        this.clickHandler = (e: MouseEvent) => {
+          const bubble = (e.target as HTMLElement).closest<HTMLElement>(".sr-bubble");
+          if (!bubble) { collapseAll(); return; }
+          openPopup(bubble);
+        };
+
         // --- Double click: dissolve bubble for editing ---
         this.dblclickHandler = (e: MouseEvent) => {
           const bubble = (e.target as HTMLElement).closest<HTMLElement>(".sr-bubble");
           if (!bubble) return;
 
-          const key = bubble.getAttribute("data-sr-key");
-          if (!key) return;
-
-          const filePath = plugin.app.workspace.getActiveFile()?.path ?? "";
-          const text = view.state.doc.toString();
-          const groups = parseSRGroups(text);
-          const group = groups.find((g) => groupKey(g, filePath, g.from) === key);
+          const group = findGroup(plugin, view, bubble)?.group;
           if (!group) return;
 
           document.querySelector(".sr-popup")?.remove();
@@ -179,7 +184,7 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
           this.leaveTimers.set(pos, timer);
         };
 
-        // --- Touch: tap to expand, swipe to cycle, tap again to lock, double-tap to edit ---
+        // --- Touch: tap to expand, swipe to cycle, tap again to lock ---
         const collapseAllBubbles = () => {
           for (const p of Array.from(this.hoveredPos)) {
             const pending = this.leaveTimers.get(p);
@@ -194,6 +199,7 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
           const bubble = (e.target as HTMLElement).closest<HTMLElement>(".sr-bubble");
           if (!bubble) {
             // Tapped outside any bubble — collapse all and let editor handle it
+            this.touchKey = "";
             collapseAllBubbles();
             return;
           }
@@ -207,8 +213,9 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
         };
 
         this.touchmoveHandler = (e: TouchEvent) => {
-          if (!this.touchKey) return;
+          if (!this.touchKey || !this.touchBubble) return;
           e.preventDefault();
+          e.stopPropagation(); // keep Obsidian's pull-down and sidebar swipes out of it
 
           const deltaY = this.touchStartY - e.touches[0].clientY; // swipe up = forward
           this.touchAccum += deltaY;
@@ -228,13 +235,15 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
             if (liveBubble) liveBubble.classList.add("sr-hovered");
           }
 
-          const current = plugin.activeWordState[this.touchKey] ?? 0;
-          plugin.activeWordState[this.touchKey] = (current + direction + this.touchCount) % this.touchCount;
+          const found = findGroup(plugin, view, this.touchBubble);
+          if (!found) return;
+          plugin.activeWordState[this.touchKey] = (found.index + direction + this.touchCount) % this.touchCount;
           void plugin.saveState();
           view.dispatch({ effects: refreshEffect.of(null) });
         };
 
         this.touchendHandler = (e: TouchEvent) => {
+          const bubble = this.touchBubble;
           this.touchBubble = null;
 
           const pos = this.touchPos;
@@ -257,13 +266,11 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
             return;
           }
 
-          // Tap: toggle expand/collapse — never locks
+          if (e.type === "touchcancel") return;
+
+          // First tap opens the bubble, a second tap offers to lock the word
           if (this.hoveredPos.has(pos)) {
-            this.hoveredPos.delete(pos);
-            const pending = this.leaveTimers.get(pos);
-            if (pending) { window.clearTimeout(pending); this.leaveTimers.delete(pos); }
-            const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
-            if (el) el.classList.remove("sr-hovered");
+            if (bubble) openPopup(bubble);
           } else {
             this.hoveredPos.add(pos);
             const el = view.dom.querySelector(`.sr-bubble[data-sr-from="${pos}"]`);
@@ -279,21 +286,34 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
           }
         };
 
-        view.dom.addEventListener("wheel", this.scrollHandler, { passive: false });
-        view.dom.addEventListener("click", this.clickHandler);
-        view.dom.addEventListener("dblclick", this.dblclickHandler);
-        view.dom.addEventListener("mouseover", this.mouseoverHandler);
-        view.dom.addEventListener("mouseout", this.mouseoutHandler);
-        // Use document-level touch listeners so CM6's own editor touch handling is untouched
-        document.addEventListener("touchstart", this.touchstartHandler, { passive: true });
-        document.addEventListener("touchmove", this.touchmoveHandler, { passive: false });
-        document.addEventListener("touchend", this.touchendHandler);
+        // Listen on this editor only. Document-wide listeners ran once per open
+        // tab, so one swipe moved the word several steps.
+        // Without this, pressing the mouse puts the cursor beside the bubble, which
+        // turns it back into raw text before the click arrives. Must run first.
+        const keepBubble = (e: Event) => {
+          if ((e.target as HTMLElement).closest(".sr-bubble")) e.preventDefault();
+        };
+
+        const events: [string, EventListener, (AddEventListenerOptions | boolean)?][] = [
+          ["mousedown", keepBubble, true],
+          ["wheel", this.scrollHandler as EventListener, { passive: false }],
+          ["click", this.clickHandler as EventListener],
+          ["dblclick", this.dblclickHandler as EventListener],
+          ["mouseover", this.mouseoverHandler as EventListener],
+          ["mouseout", this.mouseoutHandler as EventListener],
+          ["touchstart", this.touchstartHandler as EventListener, { passive: true }],
+          ["touchmove", this.touchmoveHandler as EventListener, { passive: false }],
+          ["touchend", this.touchendHandler as EventListener],
+          ["touchcancel", this.touchendHandler as EventListener],
+        ];
+        for (const [name, fn, options] of events) view.dom.addEventListener(name, fn, options);
+        this.removeListeners = () => {
+          for (const [name, fn, options] of events) view.dom.removeEventListener(name, fn, options);
+        };
       }
 
       destroy() {
-        document.removeEventListener("touchstart", this.touchstartHandler);
-        document.removeEventListener("touchmove", this.touchmoveHandler);
-        document.removeEventListener("touchend", this.touchendHandler);
+        this.removeListeners();
         for (const t of this.leaveTimers.values()) window.clearTimeout(t);
       }
 
@@ -336,21 +356,17 @@ function bubbleExtension(plugin: ScrollableReplacementPlugin, notify: (msg: stri
         const text = view.state.doc.toString();
         const groups = parseSRGroups(text);
         const selection = view.state.selection;
-        const filePath = plugin.app.workspace.getActiveFile()?.path ?? "";
+        const filePath = pathOf(plugin, view);
 
         for (const group of groups) {
-          const key = groupKey(group, filePath, group.from);
-
-          if (!(key in plugin.activeWordState)) {
-            plugin.activeWordState[key] = 0;
-          }
+          const key = groupKey(group, filePath);
 
           const cursorInside = selection.ranges.some(
             (r) => r.from <= group.to && r.to >= group.from
           );
           if (cursorInside) continue;
 
-          const index = plugin.activeWordState[key];
+          const index = wordIndex(plugin.activeWordState, group, key, filePath, group.from);
 
           builder.add(
             group.from,
@@ -402,7 +418,7 @@ export default class ScrollableReplacementPlugin extends Plugin {
 
     // Reading view
     this.registerMarkdownPostProcessor(
-      buildReadingProcessor(this.app, notify, this.activeWordState)
+      buildReadingProcessor(this.app, notify, this.activeWordState, () => void this.saveState())
     );
 
     } catch (e) {

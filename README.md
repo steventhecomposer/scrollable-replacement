@@ -17,8 +17,8 @@ The company will be called {{Selfless | Integral | Formless}}.
 |---|---|
 | Type `{{` | Closes the braces and offers ready-made options |
 | Write `{{one \| two \| three}}` | Shows a frosted bubble with one word |
-| Scroll (or swipe) on the bubble | Cycles through the words |
-| Click the bubble | Lock the word: this bubble, this note, or the entire vault |
+| Scroll (or swipe) on the bubble | Cycles through the words, while editing and in Reading view |
+| Click the bubble (on mobile, tap twice) | Lock the word: this bubble, this note, or the entire vault |
 | Double-click | Opens the bubble so you can edit it |
 
 - Add `!` for a bubble that keeps its own choice on each note: `{{!Draft|Review|Final}}`.

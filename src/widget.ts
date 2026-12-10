@@ -1,4 +1,5 @@
 import { WidgetType } from "@codemirror/view";
+import { fillWheel } from "./wheel";
 
 export class SRWidget extends WidgetType {
   constructor(
@@ -11,33 +12,23 @@ export class SRWidget extends WidgetType {
   }
 
   eq(other: SRWidget) {
-    return other.activeIndex === this.activeIndex && other.from === this.from;
+    return other.activeIndex === this.activeIndex
+      && other.from === this.from
+      && other.groupKey === this.groupKey
+      && other.alternatives.join("|") === this.alternatives.join("|");
   }
 
   toDOM(): HTMLElement {
-    const count = this.alternatives.length;
-    const i = this.activeIndex;
-
     const wrap = createSpan({ cls: "sr-bubble" });
-    wrap.setAttribute("data-sr-key", this.groupKey);
-    wrap.setAttribute("data-sr-from", String(this.from));
-    wrap.setAttribute("data-sr-count", String(count));
-
-    // Always render drum words — CSS controls visibility on hover
-    const slots = [
-      { offset: -2, cls: "sr-word sr-ghost sr-ghost-far" },
-      { offset: -1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset:  0, cls: "sr-word sr-word-active" },
-      { offset:  1, cls: "sr-word sr-ghost sr-ghost-near" },
-      { offset:  2, cls: "sr-word sr-ghost sr-ghost-far" },
-    ];
-
-    for (const slot of slots) {
-      const idx = (i + slot.offset + count * 10) % count;
-      wrap.createSpan({ cls: slot.cls, text: this.alternatives[idx] });
-    }
-
+    this.updateDOM(wrap);
     return wrap;
+  }
+
+  updateDOM(dom: HTMLElement): boolean {
+    dom.setAttribute("data-sr-key", this.groupKey);
+    dom.setAttribute("data-sr-from", String(this.from));
+    fillWheel(dom, this.alternatives, this.activeIndex);
+    return true;
   }
 
   ignoreEvent() {
